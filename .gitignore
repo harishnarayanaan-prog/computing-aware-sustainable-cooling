@@ -1,0 +1,36 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python cache & build
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+
+# Test & coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.hypothesis/
+
+# Ruff
+.ruff_cache/
+
+# Bulk experiment outputs (commit only small figures under docs/figures/)
+reports/
+*.db
+*.sqlite3
+
+# Node / Frontend (if SHOULD tier added)
+node_modules/
+frontend/dist/
