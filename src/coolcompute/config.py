@@ -85,13 +85,13 @@ class CoolingConfig(BaseModel):
 class WorkloadConfig(BaseModel):
     """Synthetic inference workload and carbon intensity parameters."""
 
-    mode: Literal["steady", "diurnal", "bursty", "overload"] = "diurnal"
+    mode: Literal["steady", "diurnal", "bursty", "near_capacity", "overload"] = "diurnal"
     base_arrival_rps: float = Field(default=10.0, ge=0.0)
     peak_multiplier: float = Field(default=1.8, ge=1.0)
     burst_multiplier: float = Field(default=2.8, ge=1.0)
     deferrable_fraction: float = Field(default=0.25, ge=0.0, le=1.0)
     deferrable_deadline_s: float = Field(default=1800.0, gt=0.0)
-    slo_latency_s: float = Field(default=0.80, gt=0.0)
+    slo_latency_s: float = Field(default=2.0, gt=0.0)
     batch_base_service_s: float = Field(default=0.40, gt=0.0)
     batch_efficiency_alpha: float = Field(
         default=0.35,
@@ -139,7 +139,13 @@ class SimulationConfig(BaseModel):
     """Top-level deterministic simulation configuration."""
 
     scenario: Literal[
-        "steady", "diurnal", "bursty", "heat_wave", "cooling_degradation", "overload"
+        "steady",
+        "diurnal",
+        "bursty",
+        "near_capacity",
+        "heat_wave",
+        "cooling_degradation",
+        "overload",
     ] = "diurnal"
     duration_s: float = Field(default=3600.0, gt=0.0)
     dt_s: float = Field(default=10.0, gt=0.0, le=120.0)

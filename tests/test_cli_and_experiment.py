@@ -47,6 +47,6 @@ def test_experiment_runner_and_figures_smoke(tmp_path: Path) -> None:
 
     fig_dir = tmp_path / "figs"
     figs = generate_figures(out_dir / "raw_runs.csv", fig_dir)
-    assert len(figs) == 3
+    assert len(figs) == 4
     for p in figs:
         assert p.exists() and p.stat().st_size > 0

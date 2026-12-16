@@ -82,4 +82,4 @@ def paired_bootstrap_ci(
     idx = rng.integers(0, diff.size, size=(n_resamples, diff.size))
     boot_means = np.mean(diff[idx], axis=1)
     ci_low, ci_high = np.percentile(boot_means, [2.5, 97.5])
-    return mean_val, float(ci_low), float(ci_high)
+    return mean_val, min(float(ci_low), mean_val), max(float(ci_high), mean_val)

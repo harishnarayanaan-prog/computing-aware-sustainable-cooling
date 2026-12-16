@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from coolcompute.config import PolicyConfig, SimulationConfig, WorkloadConfig
+from coolcompute.config import PolicyConfig, ServerConfig, SimulationConfig, WorkloadConfig
 from coolcompute.metrics import paired_bootstrap_ci
 from coolcompute.simulator import run_simulation
 from coolcompute.workload import generate_trace
@@ -20,6 +20,7 @@ SCENARIOS: list[str] = [
     "steady",
     "diurnal",
     "bursty",
+    "near_capacity",
     "heat_wave",
     "cooling_degradation",
     "overload",
@@ -121,16 +122,35 @@ def build_policy_suite(
     ]
 
 
-def make_scenario_config(scenario: str, seed: int, policy: PolicyConfig) -> SimulationConfig:
-    """Create the canonical SimulationConfig for a scenario and seed."""
-    return SimulationConfig(
+def make_scenario_config(
+    scenario: str,
+    seed: int,
+    policy: PolicyConfig,
+    server: ServerConfig | None = None,
+    eta_carnot: float | None = None,
+) -> SimulationConfig:
+    """Create the canonical v2 SimulationConfig for a scenario and seed."""
+    if scenario == "bursty":
+        wl = WorkloadConfig(base_arrival_rps=7.0, burst_multiplier=1.8)
+    elif scenario == "near_capacity":
+        wl = WorkloadConfig(base_arrival_rps=17.0)
+    elif scenario == "steady":
+        wl = WorkloadConfig(base_arrival_rps=10.0)
+    else:
+        wl = WorkloadConfig(base_arrival_rps=8.0, peak_multiplier=1.75)
+
+    cfg = SimulationConfig(
         scenario=scenario,  # type: ignore[arg-type]
         duration_s=3600.0,
         dt_s=10.0,
         seed=seed,
-        workload=WorkloadConfig(base_arrival_rps=10.0),
+        server=server or ServerConfig(),
+        workload=wl,
         policy=policy,
     )
+    if eta_carnot is not None:
+        cfg.cooling.eta_carnot = eta_carnot
+    return cfg
 
 
 def run_dev_tuning(seeds: list[int] | None = None) -> dict[str, Any]:
@@ -314,6 +334,7 @@ def run_protocol_experiment(
                 entry[f"{m}_ci_lo"] = ci_lo
                 entry[f"{m}_ci_hi"] = ci_hi
                 entry[f"{m}_pct_vs_base"] = pct_change
+                entry[f"{m}_diff_mean"] = diff_mean
                 entry[f"{m}_diff_ci_lo"] = diff_lo
                 entry[f"{m}_diff_ci_hi"] = diff_hi
 
@@ -329,6 +350,13 @@ def run_protocol_experiment(
                             "pct_change": pct_change,
                         }
                     )
+            slo_diff = entry["slo_violation_rate_diff_mean"]
+            if pol.name == "baseline":
+                entry["outcome"] = "BASELINE"
+            elif slo_diff <= 0.01:
+                entry["outcome"] = "WIN"
+            else:
+                entry["outcome"] = "TRADE-OFF"
             summary_rows.append(entry)
 
     payload = {
@@ -349,32 +377,38 @@ def run_protocol_experiment(
 
 
 def format_markdown_report(payload: dict[str, Any]) -> str:
-    """Format summary JSON into a Markdown report with CIs and worse-case callouts."""
+    """Format summary JSON into a Markdown report with paired-difference CIs and WIN/TRADE-OFF."""
     seed_range = payload["seed_range"]
     lines = [
-        f"# Experiment Summary ({payload['label']})",
+        f"# Experiment Summary v2 ({payload['label']})",
         "",
         f"Seeds: {seed_range[0]}..{seed_range[1]} (n={payload['n_seeds']} paired runs).",
         "",
-        "| Scenario | Policy | Energy (kWh) | % vs Base | PUE | "
-        "p95 Lat (s) | SLO Viol | Throttle | Carbon (kg) |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+        "## WIN Policies (SLO violation rate <= baseline + 1 pp) & Baseline",
+        "",
+        "| Scenario | Policy | Outcome | Energy (kWh) | Δ Energy [95% CI] | Δ PUE [95% CI] | "
+        "Δ p95 Lat (s) [95% CI] | Δ SLO Viol (pp) [95% CI] | Δ Throttle | Δ Carbon (kg) |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
+    tradeoffs: list[dict[str, Any]] = []
     for r in payload["summary"]:
-        e_lo = r["total_energy_kwh_ci_lo"]
-        e_hi = r["total_energy_kwh_ci_hi"]
-        e_str = f"{r['total_energy_kwh_mean']:.3f} [{e_lo:.3f}, {e_hi:.3f}]"
-        pct = f"{r['total_energy_kwh_pct_vs_base']:+.1f}%"
-        pue_str = f"{r['pue_mean']:.3f}"
-        lat_str = f"{r['p95_latency_s_mean']:.3f}"
-        slo_str = f"{r['slo_violation_rate_mean'] * 100:.1f}%"
-        throt_str = f"{r['throttling_events_mean']:.1f}"
-        carb_str = f"{r['carbon_kg_mean']:.3f}"
-        row = (
-            f"| {r['scenario']} | {r['policy_name']} | {e_str} | {pct} | "
-            f"{pue_str} | {lat_str} | {slo_str} | {throt_str} | {carb_str} |"
-        )
-        lines.append(row)
+        if r.get("outcome") == "TRADE-OFF":
+            tradeoffs.append(r)
+            continue
+        lines.append(_format_summary_row(r))
+
+    lines.extend(
+        [
+            "",
+            "## TRADE-OFF Policies (SLO violation rate > baseline + 1 pp)",
+            "",
+            "| Scenario | Policy | Outcome | Energy (kWh) | Δ Energy [95% CI] | Δ PUE [95% CI] | "
+            "Δ p95 Lat (s) [95% CI] | Δ SLO Viol (pp) [95% CI] | Δ Throttle | Δ Carbon (kg) |",
+            "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for r in tradeoffs:
+        lines.append(_format_summary_row(r))
 
     lines.append("")
     lines.append("## Scenarios Where Computing-Aware Policies Are Worse Than Baseline")
@@ -388,6 +422,37 @@ def format_markdown_report(payload: dict[str, Any]) -> str:
                 f"({w['pct_change']:+.2f}%)"
             )
     return "\n".join(lines) + "\n"
+
+
+def _fmt_diff(mean: float, lo: float, hi: float, scale: float = 1.0, fmt: str = "+.3f") -> str:
+    return f"{mean * scale:{fmt}} [{lo * scale:{fmt}}, {hi * scale:{fmt}}]"
+
+
+def _format_summary_row(r: dict[str, Any]) -> str:
+    de = _fmt_diff(
+        r["total_energy_kwh_diff_mean"],
+        r["total_energy_kwh_diff_ci_lo"],
+        r["total_energy_kwh_diff_ci_hi"],
+    )
+    dpue = _fmt_diff(r["pue_diff_mean"], r["pue_diff_ci_lo"], r["pue_diff_ci_hi"])
+    dlat = _fmt_diff(
+        r["p95_latency_s_diff_mean"],
+        r["p95_latency_s_diff_ci_lo"],
+        r["p95_latency_s_diff_ci_hi"],
+    )
+    dslo = _fmt_diff(
+        r["slo_violation_rate_diff_mean"],
+        r["slo_violation_rate_diff_ci_lo"],
+        r["slo_violation_rate_diff_ci_hi"],
+        scale=100.0,
+        fmt="+.2f",
+    )
+    dthr = f"{r['throttling_events_diff_mean']:+.1f}"
+    dcarb = f"{r['carbon_kg_diff_mean']:+.3f}"
+    return (
+        f"| {r['scenario']} | {r['policy_name']} | {r.get('outcome', 'WIN')} | "
+        f"{r['total_energy_kwh_mean']:.3f} | {de} | {dpue} | {dlat} | {dslo} | {dthr} | {dcarb} |"
+    )
 
 
 def generate_figures(raw_csv_path: Path, out_dir: Path) -> list[Path]:
@@ -476,4 +541,105 @@ def generate_figures(raw_csv_path: Path, out_dir: Path) -> list[Path]:
     plt.close()
     created.append(p3)
 
+    # 4. Energy vs SLO Violation Pareto scatter per scenario
+    fig, axes = plt.subplots(2, 4, figsize=(15, 7.5))
+    axes_flat = axes.flatten()
+    for idx, sc in enumerate(SCENARIOS):
+        ax = axes_flat[idx]
+        sub_sc = (
+            df[df["scenario"] == sc]
+            .groupby("policy_name")[["total_energy_kwh", "slo_violation_rate"]]
+            .mean()
+        )
+        for pol_name, row in sub_sc.iterrows():
+            ax.scatter(row["slo_violation_rate"] * 100.0, row["total_energy_kwh"], s=45)
+            ax.annotate(
+                str(pol_name).replace("computing_aware_", "ca_").replace("ablation_", "ab_"),
+                (row["slo_violation_rate"] * 100.0, row["total_energy_kwh"]),
+                fontsize=6.5,
+                xytext=(3, 2),
+                textcoords="offset points",
+            )
+        ax.set_title(sc, fontsize=9)
+        ax.set_xlabel("SLO Viol (%)", fontsize=8)
+        ax.set_ylabel("Energy (kWh)", fontsize=8)
+    for j in range(len(SCENARIOS), len(axes_flat)):
+        axes_flat[j].axis("off")
+    fig.suptitle(f"Energy vs SLO Violation Pareto Scatter ({SIM_LABEL})", fontsize=10)
+    plt.tight_layout()
+    p4 = out_dir / "pareto_by_scenario.png"
+    plt.savefig(p4, dpi=130)
+    plt.close()
+    created.append(p4)
+
     return created
+
+
+def run_sensitivity_analysis(
+    seeds: list[int],
+    pid_target_temp_c: float = 66.0,
+    pid_kp: float = 0.08,
+    mpc_temp_weight: float = 2.0,
+) -> dict[str, Any]:
+    """One-at-a-time +/-20% sensitivity on R_th, P_idle, eta_carnot, and fan exponent."""
+    policies = [
+        p
+        for p in build_policy_suite(pid_target_temp_c, pid_kp, mpc_temp_weight)
+        if p.name
+        in (
+            "baseline",
+            "ablation_pid",
+            "ablation_mpc",
+            "computing_aware_pid",
+            "computing_aware_mpc",
+        )
+    ]
+    base_srv = ServerConfig()
+    perturbations: list[tuple[str, float, ServerConfig, float | None]] = [
+        ("nominal", 1.0, base_srv, None),
+        (
+            "r_th_base_-20%",
+            0.8,
+            ServerConfig(r_th_base_k_per_w=base_srv.r_th_base_k_per_w * 0.8),
+            None,
+        ),
+        (
+            "r_th_base_+20%",
+            1.2,
+            ServerConfig(r_th_base_k_per_w=base_srv.r_th_base_k_per_w * 1.2),
+            None,
+        ),
+        ("p_idle_-20%", 0.8, ServerConfig(p_idle_w=base_srv.p_idle_w * 0.8), None),
+        ("p_idle_+20%", 1.2, ServerConfig(p_idle_w=base_srv.p_idle_w * 1.2), None),
+        ("eta_carnot_-20%", 0.8, base_srv, 0.45 * 0.8),
+        ("eta_carnot_+20%", 1.2, base_srv, 0.45 * 1.2),
+        ("fan_exp_-20%", 0.8, ServerConfig(r_th_airflow_exp=base_srv.r_th_airflow_exp * 0.8), None),
+        ("fan_exp_+20%", 1.2, ServerConfig(r_th_airflow_exp=base_srv.r_th_airflow_exp * 1.2), None),
+    ]
+
+    results: list[dict[str, Any]] = []
+    nominal_ranking: list[str] | None = None
+    for label, mult, srv_cfg, eta in perturbations:
+        means: dict[str, float] = {}
+        for pol in policies:
+            energies: list[float] = []
+            for s in seeds:
+                cfg = make_scenario_config("diurnal", s, pol, server=srv_cfg, eta_carnot=eta)
+                tr = generate_trace(cfg)
+                energies.append(
+                    run_simulation(cfg, trace=tr, record_timeseries=False).summary.total_energy_kwh
+                )
+            means[pol.name] = float(np.mean(energies))
+        ranking = sorted(means, key=lambda k: means[k])
+        if nominal_ranking is None:
+            nominal_ranking = ranking
+        results.append(
+            {
+                "perturbation": label,
+                "multiplier": mult,
+                "mean_energy_kwh": {k: round(v, 4) for k, v in means.items()},
+                "ranking": ranking,
+                "matches_nominal_ranking": ranking == nominal_ranking,
+            }
+        )
+    return {"nominal_ranking": nominal_ranking, "runs": results}

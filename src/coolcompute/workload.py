@@ -82,11 +82,16 @@ def generate_trace(cfg: SimulationConfig) -> ScenarioTrace:
             mode = "overload"
         elif cfg.scenario == "bursty":
             mode = "bursty"
+        elif cfg.scenario == "near_capacity":
+            mode = "near_capacity"
         elif cfg.scenario == "steady":
             mode = "steady"
 
         if mode == "steady":
             lam_rps = base_rps
+        elif mode == "near_capacity":
+            cluster_cap = cfg.server.num_servers * cfg.server.max_capacity_rps
+            lam_rps = 0.85 * cluster_cap
         elif mode == "diurnal":
             # Peak around 14:00 (50400s)
             diurnal_factor = 0.5 * (1.0 + math.sin(2.0 * math.pi * (t_clock_s - 28800.0) / 86400.0))
@@ -114,9 +119,9 @@ def generate_trace(cfg: SimulationConfig) -> ScenarioTrace:
         hw_start = cfg.cooling.heat_wave_start_s
         hw_end = cfg.cooling.heat_wave_end_s
         if cfg.scenario == "heat_wave" and hw_delta == 0.0:
-            hw_delta = 12.0
-            hw_start = 0.25 * cfg.duration_s
-            hw_end = 0.75 * cfg.duration_s
+            hw_delta = 14.0
+            hw_start = t_offset_s + 0.25 * cfg.duration_s
+            hw_end = t_offset_s + 0.75 * cfg.duration_s
 
         t_amb = ambient_temperature_c(
             t_s=t_clock_s,

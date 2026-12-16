@@ -199,6 +199,7 @@ def run_simulation(
             freq = select_frequency(cfg.policy.dvfs_mode, est_u, temps_c[sid], cfg.server, f_cap)
 
             busy_s = 0.0
+            active_service_s = 0.0
             while queues[sid] and busy_s < dt_s:
                 b_size = select_batch_size(
                     cfg.policy.batch_mode,
@@ -214,7 +215,13 @@ def run_simulation(
                     cfg.workload.batch_efficiency_alpha,
                     freq,
                 )
-                if busy_s + b_cost_s > dt_s and busy_s > 0.0:
+                # Peek batch arrival times to respect causality (server cannot start before arrival)
+                batch_jobs: list[JobTuple] = []
+                for _ in range(min(b_size, len(queues[sid]))):
+                    batch_jobs.append(queues[sid][len(batch_jobs)])
+                batch_ready_t = max(t_now + busy_s, max(arr_s for arr_s, _ in batch_jobs))
+                finish_t = batch_ready_t + b_cost_s
+                if (finish_t - t_now) > dt_s and busy_s > 0.0:
                     # Try batch of 1 if full batch overflows the step
                     if b_size > 1:
                         b_size = 1
@@ -224,24 +231,25 @@ def run_simulation(
                             cfg.workload.batch_efficiency_alpha,
                             freq,
                         )
-                    if busy_s + b_cost_s > dt_s:
+                        batch_jobs = [queues[sid][0]]
+                        batch_ready_t = max(t_now + busy_s, batch_jobs[0][0])
+                        finish_t = batch_ready_t + b_cost_s
+                    if (finish_t - t_now) > dt_s:
                         break
 
-                busy_s += b_cost_s
-                finish_t = t_now + busy_s
-                for _ in range(b_size):
-                    if not queues[sid]:
-                        break
+                busy_s = finish_t - t_now
+                active_service_s += b_cost_s
+                for _ in range(len(batch_jobs)):
                     arr_s, dl_s = queues[sid].popleft()
                     total_completed += 1
-                    lat = max(0.0, finish_t - arr_s)
+                    lat = max(b_cost_s, finish_t - arr_s)
                     if dl_s is not None:
                         if finish_t > dl_s:
                             deferred_deadline_misses += 1
                     else:
                         realtime_latencies_s.append(lat)
 
-            u_actual = min(1.0, busy_s / dt_s)
+            u_actual = min(1.0, active_service_s / dt_s)
             utils[sid] = u_actual
             p_srv = server_power_w(
                 u=u_actual,
