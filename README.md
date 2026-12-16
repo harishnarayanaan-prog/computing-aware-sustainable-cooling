@@ -1,6 +1,6 @@
 # Computing-Aware Sustainable Cooling (`coolcompute`)
 
-> **Disclaimer**: `coolcompute` is a **software-only, offline, deterministic simulator** using **illustrative parameters**. All results are **simulated** and **not validated against real hardware**. Never interpret these numbers as real-world datacenter energy savings.
+> **Disclaimer**: `coolcompute` is a **software-only, offline, deterministic simulator** using **illustrative parameters**. All results are **simulated; illustrative parameters; not validated against real hardware; the author wrote both the models and the policies**. Never interpret these numbers as real-world datacenter energy savings.
 
 ## What It Simulates
 
@@ -22,12 +22,13 @@ coolcompute experiment --protocol docs/experiment_protocol.md --out reports/test
 coolcompute figures --input reports/test/raw_runs.csv --out docs/figures
 ```
 
-## Key Simulated Results (TEST Seeds 100–199, n=100 Paired Runs)
+## Key Simulated Results v2 (TEST Seeds 200–299, n=100 Paired Runs)
 
-*Simulated; illustrative parameters; not validated against real hardware.*
+*simulated; illustrative parameters; not validated against real hardware; the author wrote both the models and the policies.*
 
-- **Steady / Diurnal / Heat Wave**: `computing_aware_pid` reduces simulated total energy by **-20.7%** (steady: `2.033 [2.031, 2.034]` vs `2.565 [2.564, 2.566] kWh`) and **-12.0%** (diurnal & heat wave: `2.600 [2.598, 2.603]` vs `2.955 [2.953, 2.956] kWh`) with `0.0%` SLO violations and `0` throttling events.
-- **Where Computing-Aware Policies Are Worse**:
+- **WIN policies (`Δ SLO <= +1 pp`)**: `ablation_pid` reduces total energy in `steady` (`-0.116 kWh`), `diurnal` (`-0.106 kWh`), `bursty` (`-0.173 kWh`), and `heat_wave` (`-0.106 kWh`) with `0.00 pp` SLO penalty, and cuts `near_capacity` SLO violations by `-13.01 pp` (`-362.4` throttling events).
+- **TRADE-OFF policies**: Under causal end-to-end latency, `computing_aware_pid` and `computing_aware_mpc` achieve larger energy savings (`-0.766 kWh` in `diurnal`) at the cost of `+51.23 pp` SLO violations due to aggressive batching + DVFS, except in `overload` where batching clears the queue (`-38.22 pp` SLO violations).
+- **v1 Superseded**: See [docs/results_v1_superseded.md](docs/results_v1_superseded.md) and [docs/results.md](docs/results.md).
   - `bursty`: `computing_aware_pid` increases p95 latency (`54.53 s` vs `46.65 s`, `+16.9%`) and SLO violation rate (`57.9%` vs `56.4%`).
   - `cooling_degradation`: eliminates throttling (`0` vs `1543.4`) but increases PUE (`1.215` vs `1.171`) and SLO violations (`7.6%` vs `0.8%`).
   - `overload`: `computing_aware_mpc` uses `+1.05%` more energy and higher PUE (`1.206` vs `1.162`) due to fan cube-law power at saturation.

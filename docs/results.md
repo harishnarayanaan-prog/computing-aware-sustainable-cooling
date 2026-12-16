@@ -1,58 +1,60 @@
-# Simulation Results
+# Simulation Results v2
 
-> **Simulated; illustrative parameters; not validated against real hardware.**
-> The author wrote both the physical models and the control policies, so these results characterize the behaviour of the simplified lumped model rather than real-world datacenter savings.
+> **simulated; illustrative parameters; not validated against real hardware; the author wrote both the models and the policies.**
+> Prior v1 results are superseded and archived in [results_v1_superseded.md](results_v1_superseded.md).
 
-## 1. DEV Tuning (Seeds 0–29)
+- **Protocol v2 commit hash**: `d93c25c` (`docs/experiment_protocol.md`, committed before running TEST v2)
+- **DEV v2 tuning (seeds 30–59)**: `pid_target_temp_c = 70.0 °C`, `pid_kp = 0.12`, `mpc_temp_weight = 1.0`
+- **TEST v2 evaluation (seeds 200–299, n=100 paired runs)**:
 
-Grid search on `diurnal` and `heat_wave` (DEV seeds `0..29`, fixed grid per `docs/experiment_protocol.md`):
-- **PID**: `pid_target_temp_c = 70.0 °C`, `pid_kp = 0.12` (mean energy `2.5985 kWh`, `0` throttling events, mean p95 latency `0.0374 s`).
-- **MPC**: `mpc_temp_weight = 1.0` (mean energy `2.6141 kWh`, `0` throttling events, mean p95 latency `0.0374 s`).
+## 1. WIN Policies (`Δ SLO violation <= +1.0 pp`) & Baseline
 
-Parameters were frozen before evaluating TEST seeds `100..199` once.
+| Scenario | Policy | Outcome | Energy (kWh) | Δ Energy [95% CI] | Δ PUE [95% CI] | Δ p95 Lat (s) [95% CI] | Δ SLO Viol (pp) [95% CI] | Δ Throttle | Δ Carbon (kg) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| steady | baseline | BASELINE | 2.563 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| steady | ablation_pid | WIN | 2.447 | -0.116 [-0.116, -0.116] | -0.054 [-0.054, -0.054] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | -0.032 |
+| steady | ablation_mpc | WIN | 2.457 | -0.106 [-0.106, -0.106] | -0.049 [-0.049, -0.049] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | -0.029 |
+| diurnal | baseline | BASELINE | 2.585 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| diurnal | ablation_pid | WIN | 2.479 | -0.106 [-0.106, -0.106] | -0.049 [-0.049, -0.049] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | -0.029 |
+| diurnal | ablation_mpc | WIN | 2.490 | -0.095 [-0.096, -0.095] | -0.044 [-0.044, -0.043] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | -0.026 |
+| bursty | baseline | BASELINE | 2.175 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| bursty | ablation_dvfs | WIN | 1.945 | -0.230 [-0.232, -0.228] | +0.016 [+0.016, +0.016] | +0.319 [+0.306, +0.333] | +0.79 [+0.77, +0.82] | +0.0 | -0.061 |
+| bursty | ablation_pid | WIN | 2.002 | -0.173 [-0.175, -0.172] | -0.096 [-0.098, -0.095] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | -0.047 |
+| bursty | ablation_mpc | WIN | 2.009 | -0.166 [-0.168, -0.165] | -0.093 [-0.094, -0.091] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | -0.045 |
+| near_capacity | baseline | BASELINE | 3.364 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| near_capacity | ablation_pid | WIN | 3.572 | +0.208 [+0.208, +0.208] | +0.032 [+0.032, +0.032] | -0.964 [-1.136, -0.816] | -13.01 [-13.61, -12.45] | -362.4 | +0.053 |
+| near_capacity | ablation_mpc | WIN | 3.585 | +0.221 [+0.221, +0.222] | +0.035 [+0.035, +0.035] | -0.970 [-1.142, -0.822] | -13.19 [-13.79, -12.62] | -636.3 | +0.057 |
+| heat_wave | baseline | BASELINE | 2.611 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| heat_wave | ablation_pid | WIN | 2.505 | -0.106 [-0.106, -0.105] | -0.048 [-0.049, -0.048] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | -0.029 |
+| heat_wave | ablation_mpc | WIN | 2.516 | -0.094 [-0.095, -0.094] | -0.043 [-0.043, -0.043] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | -0.026 |
+| cooling_degradation | baseline | BASELINE | 2.520 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| cooling_degradation | ablation_pid | WIN | 2.623 | +0.104 [+0.103, +0.104] | +0.030 [+0.030, +0.030] | -0.092 [-0.093, -0.091] | -0.32 [-0.33, -0.31] | -240.8 | +0.026 |
+| overload | baseline | BASELINE | 3.468 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| overload | computing_aware_pid | WIN | 3.356 | -0.112 [-0.113, -0.112] | +0.039 [+0.039, +0.039] | -1095.802 [-1097.651, -1093.980] | -38.22 [-38.90, -37.45] | -1824.0 | -0.033 |
+| overload | computing_aware_mpc | WIN | 3.388 | -0.080 [-0.081, -0.079] | +0.042 [+0.042, +0.042] | -1096.002 [-1097.864, -1094.166] | -41.33 [-41.90, -40.73] | -1824.0 | -0.024 |
 
-## 2. Frozen TEST Results (Seeds 100–199, n=100 Paired Runs)
+## 2. TRADE-OFF Policies (`Δ SLO violation > +1.0 pp`)
 
-| Scenario | Policy | Energy (kWh) [95% CI] | % vs Base | PUE | p95 Lat (s) | SLO Viol | Throttle | Carbon (kg) |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| steady | baseline | 2.565 [2.564, 2.566] | +0.0% | 1.187 | 0.000 | 0.0% | 0.0 | 0.683 |
-| steady | ablation_placement | 2.565 [2.564, 2.566] | +0.0% | 1.187 | 0.000 | 0.0% | 0.0 | 0.683 |
-| steady | ablation_dvfs | 2.211 [2.210, 2.212] | -13.8% | 1.205 | 0.049 | 0.0% | 0.0 | 0.589 |
-| steady | ablation_batching | 2.565 [2.564, 2.566] | +0.0% | 1.187 | 0.000 | 0.0% | 0.0 | 0.683 |
-| steady | ablation_deferral | 2.565 [2.564, 2.566] | +0.0% | 1.187 | 0.000 | 0.0% | 0.0 | 0.683 |
-| steady | ablation_pid | 2.449 [2.447, 2.451] | -4.5% | 1.134 | 0.000 | 0.0% | 0.0 | 0.652 |
-| steady | ablation_mpc | 2.459 [2.458, 2.461] | -4.1% | 1.139 | 0.000 | 0.0% | 0.0 | 0.655 |
-| steady | computing_aware_pid | 2.033 [2.031, 2.034] | -20.7% | 1.108 | 0.049 | 0.0% | 0.0 | 0.541 |
-| steady | computing_aware_mpc | 2.039 [2.038, 2.041] | -20.5% | 1.111 | 0.049 | 0.0% | 0.0 | 0.543 |
-| diurnal | baseline | 2.955 [2.953, 2.956] | +0.0% | 1.173 | 0.000 | 0.0% | 0.0 | 0.787 |
-| diurnal | ablation_dvfs | 2.676 [2.674, 2.678] | -9.4% | 1.182 | 0.037 | 0.0% | 0.0 | 0.712 |
-| diurnal | ablation_pid | 2.981 [2.979, 2.983] | +0.9% | 1.183 | 0.000 | 0.0% | 0.0 | 0.792 |
-| diurnal | ablation_mpc | 3.001 [2.999, 3.003] | +1.6% | 1.191 | 0.000 | 0.0% | 0.0 | 0.798 |
-| diurnal | computing_aware_pid | 2.600 [2.598, 2.603] | -12.0% | 1.148 | 0.037 | 0.0% | 0.0 | 0.691 |
-| diurnal | computing_aware_mpc | 2.616 [2.613, 2.618] | -11.5% | 1.155 | 0.037 | 0.0% | 0.0 | 0.695 |
-| bursty | baseline | 2.898 [2.871, 2.925] | +0.0% | 1.175 | 46.650 | 56.4% | 75.7 | 0.772 |
-| bursty | ablation_dvfs | 2.689 [2.658, 2.721] | -7.2% | 1.183 | 49.155 | 56.9% | 0.0 | 0.717 |
-| bursty | computing_aware_pid | 2.608 [2.569, 2.646] | -10.0% | 1.158 | 54.531 | 57.9% | 0.0 | 0.694 |
-| bursty | computing_aware_mpc | 2.656 [2.616, 2.696] | -8.3% | 1.167 | 49.663 | 57.0% | 0.0 | 0.707 |
-| heat_wave | baseline | 2.955 [2.953, 2.956] | +0.0% | 1.173 | 0.000 | 0.0% | 0.0 | 0.787 |
-| heat_wave | computing_aware_pid | 2.600 [2.598, 2.603] | -12.0% | 1.148 | 0.037 | 0.0% | 0.0 | 0.691 |
-| heat_wave | computing_aware_mpc | 2.616 [2.613, 2.618] | -11.5% | 1.155 | 0.037 | 0.0% | 0.0 | 0.695 |
-| cooling_degradation | baseline | 2.728 [2.727, 2.729] | +0.0% | 1.171 | 0.176 | 0.8% | 1543.4 | 0.728 |
-| cooling_degradation | computing_aware_pid | 2.548 [2.547, 2.549] | -6.6% | 1.215 | 1.651 | 7.6% | 0.0 | 0.678 |
-| cooling_degradation | computing_aware_mpc | 2.578 [2.577, 2.579] | -5.5% | 1.219 | 1.626 | 7.5% | 0.0 | 0.686 |
-| overload | baseline | 3.454 [3.454, 3.454] | +0.0% | 1.162 | 1117.526 | 99.6% | 1776.0 | 0.922 |
-| overload | computing_aware_pid | 3.453 [3.453, 3.453] | -0.0% | 1.204 | 1163.794 | 99.6% | 0.0 | 0.921 |
-| overload | computing_aware_mpc | 3.490 [3.490, 3.490] | +1.0% | 1.206 | 1151.674 | 99.6% | 0.0 | 0.931 |
+| Scenario | Policy | Outcome | Energy (kWh) | Δ Energy [95% CI] | Δ p95 Lat (s) [95% CI] | Δ SLO Viol (pp) [95% CI] |
+|---|---|---|---:|---:|---:|---:|
+| steady | computing_aware_pid | TRADE-OFF | 1.799 | -0.765 [-0.765, -0.764] | +2.997 [+2.992, +3.002] | +51.59 [+51.50, +51.67] |
+| diurnal | computing_aware_pid | TRADE-OFF | 1.819 | -0.766 [-0.766, -0.766] | +2.944 [+2.939, +2.948] | +51.23 [+51.13, +51.33] |
+| bursty | computing_aware_pid | TRADE-OFF | 1.541 | -0.634 [-0.637, -0.631] | +2.668 [+2.650, +2.686] | +38.13 [+38.02, +38.24] |
+| near_capacity | computing_aware_pid | TRADE-OFF | 2.545 | -0.819 [-0.820, -0.818] | +0.144 [-0.032, +0.294] | +12.66 [+11.97, +13.32] |
+| heat_wave | computing_aware_pid | TRADE-OFF | 1.837 | -0.773 [-0.774, -0.773] | +2.944 [+2.939, +2.948] | +51.23 [+51.13, +51.33] |
+| cooling_degradation | computing_aware_pid | TRADE-OFF | 1.905 | -0.615 [-0.616, -0.614] | +2.839 [+2.833, +2.844] | +50.88 [+50.78, +50.99] |
 
-## 3. Where Computing-Aware Policies Are Worse Than Baseline
+*(Full 63-row table in `reports/test_v2/summary_table.md`.)*
 
-1. **Latency in `steady`, `diurnal`, `heat_wave`**: `p95_latency_s` increases from `0.000 s` to `0.037–0.049 s` due to DVFS frequency scaling (still well within the `0.80 s` SLO).
-2. **`bursty` scenario**: `computing_aware_pid` increases `p95_latency_s` from `46.650 s` to `54.531 s` (`+16.89%`) and `slo_violation_rate` from `56.4%` to `57.9%` (`+2.77%`).
-3. **`cooling_degradation` scenario**: Both `computing_aware_pid` and `computing_aware_mpc` eliminate throttling (`0.0` vs `1543.4`), but increase PUE (`1.215` / `1.219` vs `1.171`), `p95_latency_s` (`1.651 s` / `1.626 s` vs `0.176 s`), and `slo_violation_rate` (`7.6%` / `7.5%` vs `0.8%`) because proactive thermal DVFS slows down execution.
-4. **`overload` scenario**: `computing_aware_mpc` is worse than `baseline` on total energy (`3.490` vs `3.454 kWh`, `+1.05%`), PUE (`1.206` vs `1.162`), `p95_latency_s` (`1151.7 s` vs `1117.5 s`), and carbon (`0.931` vs `0.922 kg`) due to max-speed fan cube-law power (`s^3`) during sustained saturation.
+## 3. ±20% One-at-a-Time Sensitivity Analysis (TEST Seeds 200–209, `diurnal`)
 
-## 4. Figures (Simulated; Illustrative Parameters; Not Validated Against Real Hardware)
+Nominal ranking: `computing_aware_pid < computing_aware_mpc < ablation_pid < ablation_mpc < baseline`.
+- Stable (`matches_nominal_ranking = true`) for: `r_th_base -20%`, `p_idle ±20%`, `eta_carnot ±20%`, `fan_exp ±20%`.
+- **Ranking flip** at `r_th_base +20%`: `computing_aware_pid < computing_aware_mpc < baseline < ablation_pid < ablation_mpc` (higher thermal resistance forces `ablation_pid`/`ablation_mpc` to spin fans faster than fixed 0.80, exceeding baseline energy while preventing throttling).
+
+## 4. Figures
 
 ![Total Energy by Scenario](figures/energy_by_scenario.png)
 ![Diurnal Ablation](figures/ablation_diurnal.png)
 ![Heat Wave Time Series](figures/timeseries_heat_wave.png)
+![Energy vs SLO Violation Pareto Scatter](figures/pareto_by_scenario.png)
