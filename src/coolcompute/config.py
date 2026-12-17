@@ -118,7 +118,10 @@ class PolicyConfig(BaseModel):
     enable_deferral: bool = False
     deferral_carbon_threshold_g_per_kwh: float = Field(default=300.0, ge=0.0)
     dvfs_mode: Literal["fixed_max", "utilization_thermal"] = "fixed_max"
+    dvfs_floor: float | None = Field(default=None, gt=0.0, le=1.0)
+    dvfs_util_scale: float = Field(default=1.15, gt=0.0)
     batch_mode: Literal["fixed_1", "adaptive_slo"] = "fixed_1"
+    batch_budget_frac: float = Field(default=0.65, gt=0.0, le=1.0)
     cooling_mode: Literal["fixed_fan", "rule_based", "pid", "mpc"] = "fixed_fan"
     fixed_fan_speed: float = Field(default=0.8, gt=0.0, le=1.0)
     # Rule-based hysteresis parameters

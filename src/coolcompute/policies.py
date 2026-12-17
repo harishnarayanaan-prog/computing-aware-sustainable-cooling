@@ -57,21 +57,24 @@ def select_frequency(
     temp_c: float,
     server_cfg: ServerConfig,
     freq_cap: float,
+    dvfs_floor: float | None = None,
+    dvfs_util_scale: float = 1.15,
 ) -> float:
     """Choose target relative frequency f in [f_min, freq_cap]."""
+    floor = max(server_cfg.f_min, dvfs_floor) if dvfs_floor is not None else server_cfg.f_min
     if dvfs_mode == "fixed_max":
-        return max(server_cfg.f_min, min(1.0, freq_cap))
+        return max(floor, min(1.0, freq_cap))
 
     if dvfs_mode == "utilization_thermal":
         # Scale frequency smoothly with utilization, then apply thermal headroom
-        f_util = server_cfg.f_min + (1.0 - server_cfg.f_min) * min(
-            1.0, max(0.0, utilization * 1.15)
+        f_util = floor + (1.0 - floor) * min(
+            1.0, max(0.0, utilization * dvfs_util_scale)
         )
         if temp_c > server_cfg.t_throttle_c - 4.0:
             # Proactive thermal pullback before hitting hard throttle
             headroom = max(0.0, (server_cfg.t_throttle_c - temp_c) / 4.0)
-            f_util = server_cfg.f_min + headroom * (f_util - server_cfg.f_min)
-        return max(server_cfg.f_min, min(freq_cap, f_util))
+            f_util = floor + headroom * (f_util - floor)
+        return max(floor, min(freq_cap, f_util))
 
     raise ValueError(f"Unknown dvfs_mode: {dvfs_mode}")
 
@@ -83,6 +86,7 @@ def select_batch_size(
     slo_latency_s: float,
     base_service_s: float,
     freq: float,
+    batch_budget_frac: float = 0.65,
 ) -> int:
     """Choose batch size for execution."""
     if queue_len <= 0:
@@ -91,7 +95,7 @@ def select_batch_size(
         return 1
     if batch_mode == "adaptive_slo":
         # Estimate how many items can be batched while keeping service time well below SLO
-        budget_s = 0.65 * slo_latency_s
+        budget_s = batch_budget_frac * slo_latency_s
         max_by_slo = max(1, int((budget_s * freq / base_service_s) ** 1.4))
         return max(1, min(queue_len, max_batch_size, max_by_slo))
     raise ValueError(f"Unknown batch_mode: {batch_mode}")

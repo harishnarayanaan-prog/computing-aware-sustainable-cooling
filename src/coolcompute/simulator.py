@@ -196,7 +196,15 @@ def run_simulation(
                 1.0,
                 q_len * cfg.workload.batch_base_service_s / max(dt_s, 1e-6),
             )
-            freq = select_frequency(cfg.policy.dvfs_mode, est_u, temps_c[sid], cfg.server, f_cap)
+            freq = select_frequency(
+                cfg.policy.dvfs_mode,
+                est_u,
+                temps_c[sid],
+                cfg.server,
+                f_cap,
+                dvfs_floor=cfg.policy.dvfs_floor,
+                dvfs_util_scale=cfg.policy.dvfs_util_scale,
+            )
 
             busy_s = 0.0
             active_service_s = 0.0
@@ -208,6 +216,7 @@ def run_simulation(
                     cfg.workload.slo_latency_s,
                     cfg.workload.batch_base_service_s,
                     freq,
+                    batch_budget_frac=cfg.policy.batch_budget_frac,
                 )
                 b_cost_s = batch_compute_cost_s(
                     b_size,

@@ -122,6 +122,52 @@ def build_policy_suite(
     ]
 
 
+def build_policy_suite_v3(
+    pid_cfg: PolicyConfig | None = None,
+    mpc_cfg: PolicyConfig | None = None,
+) -> list[PolicyConfig]:
+    """Return the frozen v3 SLO-constrained policy and ablation suite."""
+    pid_pol = pid_cfg or PolicyConfig(
+        name="computing_aware_pid",
+        placement="thermal_aware",
+        enable_deferral=False,
+        dvfs_mode="utilization_thermal",
+        dvfs_floor=0.80,
+        dvfs_util_scale=1.25,
+        batch_mode="adaptive_slo",
+        batch_budget_frac=0.35,
+        cooling_mode="pid",
+        pid_target_temp_c=62.0,
+        pid_kp=0.14,
+    )
+    mpc_pol = mpc_cfg or PolicyConfig(
+        name="computing_aware_mpc",
+        placement="thermal_aware",
+        enable_deferral=False,
+        dvfs_mode="utilization_thermal",
+        dvfs_floor=0.80,
+        dvfs_util_scale=1.25,
+        batch_mode="adaptive_slo",
+        batch_budget_frac=0.35,
+        cooling_mode="mpc",
+        mpc_temp_weight=2.0,
+    )
+    base_suite = build_policy_suite(
+        pid_target_temp_c=pid_pol.pid_target_temp_c,
+        pid_kp=pid_pol.pid_kp,
+        mpc_temp_weight=mpc_pol.mpc_temp_weight,
+    )
+    out: list[PolicyConfig] = []
+    for p in base_suite:
+        if p.name == "computing_aware_pid":
+            out.append(pid_pol)
+        elif p.name == "computing_aware_mpc":
+            out.append(mpc_pol)
+        else:
+            out.append(p)
+    return out
+
+
 def make_scenario_config(
     scenario: str,
     seed: int,
@@ -281,16 +327,201 @@ def _run_scenario_seed_batch(
     return out
 
 
+def is_slo_feasible(slo_diffs_by_scenario: dict[str, float], max_slo_delta: float = 0.01) -> bool:
+    """Return True iff every non-overload scenario meets delta_SLO <= max_slo_delta."""
+    if not slo_diffs_by_scenario:
+        return False
+    return all(diff <= max_slo_delta for diff in slo_diffs_by_scenario.values())
+
+
+_WORKER_TRACES: dict[tuple[str, int], tuple[Any, float]] = {}
+
+
+def _init_v3_worker(scenarios: list[str], seeds: list[int]) -> None:
+    global _WORKER_TRACES
+    _WORKER_TRACES = {}
+    base_pol = PolicyConfig(name="baseline")
+    for sc in scenarios:
+        for s in seeds:
+            cfg = make_scenario_config(sc, s, base_pol)
+            tr = generate_trace(cfg)
+            res = run_simulation(cfg, trace=tr, record_timeseries=False).summary
+            _WORKER_TRACES[(sc, s)] = (tr, res.slo_violation_rate)
+
+
+def _eval_v3_candidate_task(
+    args: tuple[PolicyConfig, list[str], list[int]],
+) -> dict[str, Any]:
+    pol, scenarios, seeds = args
+    energies: list[float] = []
+    slo_diffs_by_sc: dict[str, float] = {}
+    # Order tightest SLO scenario first so infeasible configs fail fast.
+    ordered = sorted(scenarios, key=lambda s: 0 if s == "near_capacity" else 1)
+    for sc in ordered:
+        sc_slo_diffs: list[float] = []
+        for s in seeds:
+            tr, base_slo = _WORKER_TRACES[(sc, s)]
+            cfg = make_scenario_config(sc, s, pol)
+            res = run_simulation(cfg, trace=tr, record_timeseries=False).summary
+            energies.append(res.total_energy_kwh)
+            sc_slo_diffs.append(res.slo_violation_rate - base_slo)
+        sc_mean_diff = float(np.mean(sc_slo_diffs))
+        slo_diffs_by_sc[sc] = sc_mean_diff
+        if sc_mean_diff > 0.01:
+            return {
+                "policy": pol.model_dump(),
+                "mean_energy_kwh": float("inf"),
+                "max_slo_diff": sc_mean_diff,
+                "slo_diffs_by_scenario": {k: round(v, 5) for k, v in slo_diffs_by_sc.items()},
+                "feasible": False,
+            }
+    feasible = is_slo_feasible(slo_diffs_by_sc, max_slo_delta=0.01)
+    return {
+        "policy": pol.model_dump(),
+        "mean_energy_kwh": float(np.mean(energies)),
+        "max_slo_diff": float(max(slo_diffs_by_sc.values())),
+        "slo_diffs_by_scenario": {k: round(v, 5) for k, v in slo_diffs_by_sc.items()},
+        "feasible": feasible,
+    }
+
+
+def run_dev_tuning_v3(
+    seeds: list[int] | None = None,
+    *,
+    out_path: Path | None = None,
+    chunk_limit: int | None = None,
+    max_workers: int = 4,
+) -> dict[str, Any]:
+    """Feasible-first SLO-constrained grid search on DEV seeds (60..89), resumable."""
+    if seeds is None:
+        seeds = list(range(60, 90))
+    non_overload = [sc for sc in SCENARIOS if sc != "overload"]
+
+    shared_grid = [
+        (defer, dvfs_fl, dvfs_sc, b_mode, b_frac)
+        for defer in (False, True)
+        for dvfs_fl in (0.60, 0.80, 0.95)
+        for dvfs_sc in (1.25, 1.60)
+        for b_mode, b_frac in (("fixed_1", 0.25), ("adaptive_slo", 0.35), ("adaptive_slo", 0.55))
+    ]
+
+    pid_candidates = [
+        PolicyConfig(
+            name="computing_aware_pid",
+            placement="thermal_aware",
+            enable_deferral=defer,
+            dvfs_mode="utilization_thermal",
+            dvfs_floor=dvfs_fl,
+            dvfs_util_scale=dvfs_sc,
+            batch_mode=b_mode,
+            batch_budget_frac=b_frac,
+            cooling_mode="pid",
+            pid_target_temp_c=tgt,
+            pid_kp=kp,
+        )
+        for (defer, dvfs_fl, dvfs_sc, b_mode, b_frac) in shared_grid
+        for tgt in (58.0, 62.0)
+        for kp in (0.08, 0.14)
+    ]
+
+    mpc_candidates = [
+        PolicyConfig(
+            name="computing_aware_mpc",
+            placement="thermal_aware",
+            enable_deferral=defer,
+            dvfs_mode="utilization_thermal",
+            dvfs_floor=dvfs_fl,
+            dvfs_util_scale=dvfs_sc,
+            batch_mode=b_mode,
+            batch_budget_frac=b_frac,
+            cooling_mode="mpc",
+            mpc_temp_weight=w,
+        )
+        for (defer, dvfs_fl, dvfs_sc, b_mode, b_frac) in shared_grid
+        for w in (2.0, 6.0)
+    ]
+
+    all_candidates = pid_candidates + mpc_candidates
+    records_by_idx: dict[int, dict[str, Any]] = {}
+    if out_path is not None and out_path.exists():
+        saved = json.loads(out_path.read_text(encoding="utf-8"))
+        for rec in saved.get("records", []):
+            records_by_idx[int(rec["idx"])] = rec
+
+    pending = [(i, pol) for i, pol in enumerate(all_candidates) if i not in records_by_idx]
+    if chunk_limit is not None:
+        pending = pending[:chunk_limit]
+
+    if pending:
+        with ProcessPoolExecutor(
+            max_workers=max_workers,
+            initializer=_init_v3_worker,
+            initargs=(non_overload, seeds),
+        ) as pool:
+            tasks = [(pol, non_overload, seeds) for _, pol in pending]
+            results_iter = pool.map(_eval_v3_candidate_task, tasks)
+            for (idx, _), res in zip(pending, results_iter, strict=True):
+                res["idx"] = idx
+                records_by_idx[idx] = res
+                if out_path is not None and (
+                    len(records_by_idx) % 5 == 0
+                    or len(records_by_idx) == len(all_candidates)
+                ):
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    payload_out = {
+                        "records": [records_by_idx[k] for k in sorted(records_by_idx)]
+                    }
+                    out_path.write_text(json.dumps(payload_out, indent=2), encoding="utf-8")
+
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        payload_out = {"records": [records_by_idx[k] for k in sorted(records_by_idx)]}
+        out_path.write_text(json.dumps(payload_out, indent=2), encoding="utf-8")
+
+    def _summarize(start_idx: int, end_idx: int) -> dict[str, Any]:
+        recs = [records_by_idx[k] for k in range(start_idx, end_idx) if k in records_by_idx]
+        feasible = [r for r in recs if r["feasible"]]
+        if feasible:
+            best = min(feasible, key=lambda r: (r["mean_energy_kwh"], r["max_slo_diff"]))
+            return {
+                "status": "feasible",
+                "best": best,
+                "feasible_count": len(feasible),
+                "total_evaluated": len(recs),
+            }
+        return {
+            "status": "no_feasible_setting",
+            "best": None,
+            "feasible_count": 0,
+            "total_evaluated": len(recs),
+        }
+
+    n_pid = len(pid_candidates)
+    return {
+        "dev_seeds": [seeds[0], seeds[-1]],
+        "non_overload_scenarios": non_overload,
+        "completed": len(records_by_idx),
+        "total": len(all_candidates),
+        "pid": _summarize(0, n_pid),
+        "mpc": _summarize(n_pid, len(all_candidates)),
+    }
+
+
 def run_protocol_experiment(
     seeds: list[int],
     out_dir: Path,
     pid_target_temp_c: float = 66.0,
     pid_kp: float = 0.08,
     mpc_temp_weight: float = 2.0,
+    policies_override: list[PolicyConfig] | None = None,
 ) -> dict[str, Any]:
     """Run all scenarios and policies on paired seeds and write CSV/JSON/Markdown."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    policies = build_policy_suite(pid_target_temp_c, pid_kp, mpc_temp_weight)
+    policies = (
+        policies_override
+        if policies_override is not None
+        else build_policy_suite(pid_target_temp_c, pid_kp, mpc_temp_weight)
+    )
 
     tasks = [(scenario, s, policies) for scenario in SCENARIOS for s in seeds]
     rows: list[dict[str, Any]] = []
@@ -351,10 +582,13 @@ def run_protocol_experiment(
                         }
                     )
             slo_diff = entry["slo_violation_rate_diff_mean"]
+            energy_ci_hi = entry["total_energy_kwh_diff_ci_hi"]
             if pol.name == "baseline":
                 entry["outcome"] = "BASELINE"
-            elif slo_diff <= 0.01:
+            elif slo_diff <= 0.01 and energy_ci_hi < 0.0:
                 entry["outcome"] = "WIN"
+            elif slo_diff <= 0.01:
+                entry["outcome"] = "LOSS"
             else:
                 entry["outcome"] = "TRADE-OFF"
             summary_rows.append(entry)
@@ -580,11 +814,17 @@ def run_sensitivity_analysis(
     pid_target_temp_c: float = 66.0,
     pid_kp: float = 0.08,
     mpc_temp_weight: float = 2.0,
+    policies_override: list[PolicyConfig] | None = None,
 ) -> dict[str, Any]:
     """One-at-a-time +/-20% sensitivity on R_th, P_idle, eta_carnot, and fan exponent."""
+    suite = (
+        policies_override
+        if policies_override is not None
+        else build_policy_suite(pid_target_temp_c, pid_kp, mpc_temp_weight)
+    )
     policies = [
         p
-        for p in build_policy_suite(pid_target_temp_c, pid_kp, mpc_temp_weight)
+        for p in suite
         if p.name
         in (
             "baseline",
