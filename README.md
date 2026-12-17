@@ -22,16 +22,13 @@ coolcompute experiment --protocol docs/experiment_protocol.md --out reports/test
 coolcompute figures --input reports/test/raw_runs.csv --out docs/figures
 ```
 
-## Key Simulated Results v2 (TEST Seeds 200–299, n=100 Paired Runs)
+## Key Simulated Results v3 (TEST Seeds 300–399, n=100 Paired Runs)
 
 *simulated; illustrative parameters; not validated against real hardware; the author wrote both the models and the policies.*
 
-- **WIN policies (`Δ SLO <= +1 pp`)**: `ablation_pid` reduces total energy in `steady` (`-0.116 kWh`), `diurnal` (`-0.106 kWh`), `bursty` (`-0.173 kWh`), and `heat_wave` (`-0.106 kWh`) with `0.00 pp` SLO penalty, and cuts `near_capacity` SLO violations by `-13.01 pp` (`-362.4` throttling events).
-- **TRADE-OFF policies**: Under causal end-to-end latency, `computing_aware_pid` and `computing_aware_mpc` achieve larger energy savings (`-0.766 kWh` in `diurnal`) at the cost of `+51.23 pp` SLO violations due to aggressive batching + DVFS, except in `overload` where batching clears the queue (`-38.22 pp` SLO violations).
-- **v1 Superseded**: See [docs/results_v1_superseded.md](docs/results_v1_superseded.md) and [docs/results.md](docs/results.md).
-  - `bursty`: `computing_aware_pid` increases p95 latency (`54.53 s` vs `46.65 s`, `+16.9%`) and SLO violation rate (`57.9%` vs `56.4%`).
-  - `cooling_degradation`: eliminates throttling (`0` vs `1543.4`) but increases PUE (`1.215` vs `1.171`) and SLO violations (`7.6%` vs `0.8%`).
-  - `overload`: `computing_aware_mpc` uses `+1.05%` more energy and higher PUE (`1.206` vs `1.162`) due to fan cube-law power at saturation.
+- **SLO-constrained feasible-first tuning (Protocol v3)**: Raising the DVFS floor (`0.80`), tightening adaptive batching budget (`0.35`), and disabling carbon deferral under latency SLOs turns both `computing_aware_pid` and `computing_aware_mpc` into **WIN** policies across all 6 non-overload scenarios (`Δ SLO <= +0.51 pp`), cutting energy by **`-0.220` to `-0.472 kWh`** (`-8.7%` to `-18.1%`) with `computing_aware_mpc` saving `-0.469 kWh` (`-18.1%`) in `diurnal` (`Δ SLO = +0.35 pp`) and `-25.17 pp` SLO violations in `near_capacity`. In `overload` (135% load), both are **LOSS** (`+0.101` to `+0.139 kWh` higher energy to eliminate `-1824` throttling events).
+- **Sensitivity (`±20%` on `diurnal`)**: Top 2 (`computing_aware_mpc < computing_aware_pid`) hold across all 9 perturbations, while the full 5-policy ranking **flips** at `r_th_base -20%` and `r_th_base +20%`.
+- **v1/v2 History**: See [docs/results_v1_superseded.md](docs/results_v1_superseded.md) and [docs/results.md](docs/results.md).
 
 ## Limitations
 

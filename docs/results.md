@@ -1,4 +1,52 @@
-# Simulation Results v2
+# Simulation Results v3 (SLO-Constrained Tuning)
+
+> **simulated; illustrative parameters; not validated against real hardware; the author wrote both the models and the policies.**
+> Prior v1 results are archived in [results_v1_superseded.md](results_v1_superseded.md); v2 results are preserved in Section 5 below.
+
+- **Protocol v3 commit hash**: `274d6e8` (`docs/experiment_protocol.md`, committed BEFORE any v3 run)
+- **DEV v3 feasible-first tuning (seeds 60–89, non-overload scenarios)**:
+  - `computing_aware_pid` (`68 / 144` feasible): `enable_deferral=False`, `dvfs_floor=0.80`, `dvfs_util_scale=1.25`, `batch_mode='adaptive_slo'`, `batch_budget_frac=0.35`, `pid_target_temp_c=62.0 °C`, `pid_kp=0.14` (DEV `mean_energy_kwh = 2.3266`, `max_slo_diff = +0.49 pp`).
+  - `computing_aware_mpc` (`32 / 72` feasible): `enable_deferral=False`, `dvfs_floor=0.80`, `dvfs_util_scale=1.25`, `batch_mode='adaptive_slo'`, `batch_budget_frac=0.35`, `mpc_temp_weight=2.0` (DEV `mean_energy_kwh = 2.2613`, `max_slo_diff = +0.49 pp`).
+- **TEST v3 evaluation (seeds 300–399, n=100 paired runs, evaluated ONCE)**:
+
+## 1. v3 Results: `computing_aware_pid` and `computing_aware_mpc` vs `baseline`
+
+| Scenario | Policy | Outcome | Energy (kWh) | Δ Energy [95% CI] | Δ PUE [95% CI] | Δ p95 Lat (s) [95% CI] | Δ SLO Viol (pp) [95% CI] | Δ Throttle | Δ Carbon (kg) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| steady | baseline | BASELINE | 2.564 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| steady | computing_aware_pid | WIN | 2.175 | -0.389 [-0.390, -0.388] | -0.029 [-0.030, -0.029] | +0.622 [+0.618, +0.627] | +0.51 [+0.47, +0.56] | +0.0 | -0.104 |
+| steady | computing_aware_mpc | WIN | 2.093 | -0.471 [-0.472, -0.471] | -0.073 [-0.073, -0.073] | +0.622 [+0.618, +0.627] | +0.51 [+0.47, +0.56] | +0.0 | -0.126 |
+| diurnal | baseline | BASELINE | 2.585 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| diurnal | computing_aware_pid | WIN | 2.203 | -0.382 [-0.382, -0.381] | -0.023 [-0.024, -0.023] | +0.568 [+0.564, +0.573] | +0.35 [+0.31, +0.39] | +0.0 | -0.102 |
+| diurnal | computing_aware_mpc | WIN | 2.116 | -0.469 [-0.470, -0.469] | -0.070 [-0.070, -0.069] | +0.568 [+0.564, +0.573] | +0.35 [+0.31, +0.39] | +0.0 | -0.125 |
+| bursty | baseline | BASELINE | 2.174 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| bursty | computing_aware_pid | WIN | 1.882 | -0.292 [-0.294, -0.291] | -0.074 [-0.076, -0.072] | +0.366 [+0.341, +0.391] | -0.42 [-0.45, -0.39] | +0.0 | -0.078 |
+| bursty | computing_aware_mpc | WIN | 1.832 | -0.343 [-0.344, -0.341] | -0.104 [-0.105, -0.103] | +0.366 [+0.341, +0.391] | -0.42 [-0.45, -0.39] | +0.0 | -0.092 |
+| near_capacity | baseline | BASELINE | 3.363 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| near_capacity | computing_aware_pid | WIN | 3.132 | -0.231 [-0.231, -0.230] | +0.052 [+0.052, +0.052] | -1.381 [-1.497, -1.281] | -25.17 [-25.70, -24.66] | -1436.8 | -0.064 |
+| near_capacity | computing_aware_mpc | WIN | 3.090 | -0.273 [-0.275, -0.272] | +0.036 [+0.036, +0.036] | -1.381 [-1.497, -1.281] | -25.17 [-25.70, -24.66] | -1436.8 | -0.075 |
+| heat_wave | baseline | BASELINE | 2.611 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| heat_wave | computing_aware_pid | WIN | 2.228 | -0.383 [-0.383, -0.382] | -0.022 [-0.022, -0.022] | +0.568 [+0.564, +0.573] | +0.35 [+0.31, +0.39] | +0.0 | -0.103 |
+| heat_wave | computing_aware_mpc | WIN | 2.138 | -0.472 [-0.473, -0.472] | -0.070 [-0.070, -0.069] | +0.568 [+0.564, +0.573] | +0.35 [+0.31, +0.39] | +0.0 | -0.126 |
+| cooling_degradation | baseline | BASELINE | 2.519 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| cooling_degradation | computing_aware_pid | WIN | 2.340 | -0.179 [-0.180, -0.179] | +0.058 [+0.058, +0.058] | +0.463 [+0.457, +0.468] | -0.01 [-0.05, +0.03] | -885.0 | -0.049 |
+| cooling_degradation | computing_aware_mpc | WIN | 2.300 | -0.220 [-0.220, -0.219] | +0.036 [+0.036, +0.037] | +0.463 [+0.457, +0.468] | -0.01 [-0.05, +0.03] | -885.0 | -0.061 |
+| overload | baseline | BASELINE | 3.468 | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.000 [+0.000, +0.000] | +0.00 [+0.00, +0.00] | +0.0 | +0.000 |
+| overload | computing_aware_pid | LOSS | 3.607 | +0.139 [+0.139, +0.139] | +0.045 [+0.045, +0.045] | -225.717 [-226.309, -225.113] | -0.09 [-0.12, -0.07] | -1824.0 | +0.036 |
+| overload | computing_aware_mpc | LOSS | 3.569 | +0.101 [+0.101, +0.101] | +0.042 [+0.042, +0.042] | -177.841 [-178.434, -177.243] | -0.10 [-0.13, -0.08] | -1824.0 | +0.025 |
+
+## 2. v3 ±20% One-at-a-Time Sensitivity Analysis (TEST Seeds 300–309, `diurnal`)
+
+Nominal ranking: `computing_aware_mpc < computing_aware_pid < ablation_mpc < baseline < ablation_pid`.
+- Top two policies (`computing_aware_mpc` #1, `computing_aware_pid` #2) remain unchanged across all 9 perturbations.
+- Stable (`matches_nominal_ranking = true`) for: `p_idle ±20%`, `eta_carnot ±20%`, `fan_exp ±20%`.
+- **Ranking flips** at:
+  - `r_th_base -20%`: `computing_aware_mpc < computing_aware_pid < ablation_mpc < ablation_pid < baseline` (`ablation_pid` beats `baseline` when thermal resistance is lower).
+  - `r_th_base +20%`: `computing_aware_mpc < computing_aware_pid < baseline < ablation_mpc < ablation_pid` (higher thermal resistance forces `ablation_mpc` to spin fans faster than fixed 0.80, exceeding baseline energy).
+
+---
+
+# Historical Simulation Results v2
 
 > **simulated; illustrative parameters; not validated against real hardware; the author wrote both the models and the policies.**
 > Prior v1 results are superseded and archived in [results_v1_superseded.md](results_v1_superseded.md).
